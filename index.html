@@ -78,7 +78,7 @@ button{pointer-events:auto;font:inherit;cursor:pointer}
 <script>
 const $=s=>document.querySelector(s),PI=Math.PI,MAXV=56;
 const K={acc:0,brake:0,left:0,right:0,wheelie:0,stoppie:0,flip:0};
-const st={x:2.5,z:0,h:0,sp:0,y:0,vy:0,air:false,pitch:0,pv:0,lean:0,steer:0,coins:0,pts:0,crash:0,cd:1,camH:0,susp:0,sv:0,shake:0,cam:0,paused:true,sh:true,sfx:true,mus:false,pf:0,rpm:0,tAir:0};
+const st={x:2.5,z:0,h:0,sp:0,y:0,vy:0,air:false,pitch:0,pv:0,lean:0,steer:0,coins:0,pts:0,crash:0,cd:1,camH:0,susp:0,sv:0,shake:0,cam:0,paused:true,sh:true,sfx:true,mus:false,pf:0,rpm:0,tAir:0,gv:0,slope:0};
 const R=new THREE.WebGLRenderer({canvas:$('#c'),antialias:true});
 R.setPixelRatio(Math.min(devicePixelRatio||1,2));R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;R.outputEncoding=THREE.sRGBEncoding;R.toneMapping=THREE.ACESFilmicToneMapping;R.toneMappingExposure=.9;
 const S=new THREE.Scene();S.fog=new THREE.Fog(0xccdbe6,80,300);
@@ -156,6 +156,12 @@ for(let i=0;i<7;i++){const c=new THREE.Group(),col=mat(cc[i%6]);mk(c,col,1.8,.7,
 /* coins */
 const coins=[],cg=new THREE.CylinderGeometry(.42,.42,.09,16);cg.rotateX(PI/2);
 for(let i=0;i<30;i++){const c=new THREE.Mesh(cg,M.coin);c.position.set(rnd(i,9)*10-5,1.2,-20-i*8);S.add(c);coins.push(c)}
+/* ramps: wedge launch ramps on the road centre line */
+const ramps=[],RH=2.2,RW=4.8,rm=mat(0x8d9093,.8);
+const rsh=new THREE.Shape();rsh.moveTo(0,0);rsh.lineTo(8,0);rsh.lineTo(0,RH);rsh.closePath();
+const rg=new THREE.ExtrudeGeometry(rsh,{depth:RW,bevelEnabled:false});rg.rotateY(-PI/2);rg.translate(RW/2,0,-4);
+for(let i=0;i<6;i++){const g=new THREE.Group(),m=new THREE.Mesh(rg,rm);m.castShadow=m.receiveShadow=true;g.add(m);mk(g,M.gold,RW,.14,.35,0,RH-.04,-3.85);mk(g,M.dark,RW,.02,.5,0,.03,3.9,0,false);const z=-70-i*75;g.position.set(0,0,z);S.add(g);ramps.push({z,mesh:g})}
+function gh(x,z){let h=0;for(const r of ramps){const lx=x-r.mesh.position.x,lz=z-r.z;if(Math.abs(lx)<RW/2&&lz>-4&&lz<4)h=Math.max(h,RH*(4-lz)/8)}return h}
 
 /* ---------- audio ---------- */
 let AC,eng,eg,mt,elp,wg;
@@ -168,8 +174,8 @@ function initAudio(){if(AC)return;try{AC=new(window.AudioContext||window.webkitA
 /* ---------- game logic ---------- */
 const wrap=a=>{a=(a+PI)%(2*PI);return(a<0?a+2*PI:a)-PI};
 let tt;function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('show'),1500)}
-function crash(){st.crash=1.6;st.cd=Math.random()<.5?-1:1;st.shake=.7;st.sp*=.25;st.air=false;st.y=0;st.vy=0;toast('WIPEOUT')}
-function land(){const n=wrap(st.pitch),turns=Math.round((st.pitch-n)/(2*PI));st.sv=st.vy*.012;st.air=false;st.y=0;st.vy=0;
+function crash(){st.crash=1.6;st.cd=Math.random()<.5?-1:1;st.shake=.7;st.sp*=.25;st.air=false;st.y=gh(st.x,st.z);st.vy=0;toast('WIPEOUT')}
+function land(){const n=wrap(st.pitch),turns=Math.round((st.pitch-n)/(2*PI));st.sv=st.vy*.012;st.air=false;st.y=gh(st.x,st.z);st.vy=0;
  if(Math.abs(n)<.95){st.pitch=n;st.pv=0;if(turns){st.pts+=Math.abs(turns)*500;toast((turns>0?'BACKFLIP':'FRONTFLIP')+(Math.abs(turns)>1?' x'+Math.abs(turns):'')+' +'+Math.abs(turns)*500)}else if(st.tAir>.6){st.pts+=100;toast('BIG AIR +100')}}else crash();st.tAir=0}
 function reset(){Object.assign(st,{x:2.5,z:0,h:0,camH:0,sp:0,y:0,vy:0,air:false,pitch:0,pv:0,lean:0,steer:0,crash:0});cam.position.set(2.5,2,5)}
 let pf=0;
@@ -182,17 +188,20 @@ function update(dt){
   if(K.brake)st.sp=Math.max(0,st.sp-32*dt);
   st.sp=Math.max(0,st.sp-st.sp*.06*dt-(st.sp>0?1.2*dt:0));
   if(!st.air){
-   if(rise){st.air=true;st.vy=9.5;st.pv=0;st.tAir=0}
+   if(rise){st.air=true;st.vy=9.5+Math.max(st.gv,0);st.pv=0;st.tAir=0}
    else{let t=0;if(K.wheelie&&st.sp>2)t=.72+(K.acc?.18:0);else if(K.stoppie&&st.sp>6)t=-.5;else if(K.brake&&st.sp>12)t=-.1;
-    st.pv+=(26*(t-st.pitch)-7*st.pv)*dt;st.pitch+=st.pv*dt;
+    st.pv+=(26*(t+st.slope-st.pitch)-7*st.pv)*dt;st.pitch+=st.pv*dt;
     if(K.wheelie&&st.sp>2&&st.pitch>.3)st.pts+=dt*12}
   }
-  if(st.air){st.vy-=22*dt;st.y+=st.vy*dt;st.tAir+=dt;if(K.flip)st.pitch+=8*dt;if(K.stoppie)st.pitch-=6*dt;if(st.y<=0&&st.vy<0)land()}
+  if(st.air){st.vy-=22*dt;st.y+=st.vy*dt;st.tAir+=dt;if(K.flip)st.pitch+=8*dt;if(K.stoppie)st.pitch-=6*dt;if(st.y<=gh(st.x,st.z)&&st.vy<0)land()}
   const tg=(K.left?1:0)-(K.right?1:0);st.steer+=(tg-st.steer)*Math.min(1,9*dt);
   st.h+=st.steer*1.9*Math.min(st.sp/7,1)/(1+st.sp*.035)*(st.air?.3:1)*dt;
   st.lean+=(st.steer*.55*Math.min(st.sp/18,1)-st.lean)*Math.min(1,7*dt);
  }
  st.x+=fx*st.sp*dt;st.z+=fz*st.sp*dt;
+ {const g=gh(st.x,st.z);if(!st.air){st.gv+=((g-st.y)/Math.max(dt,.001)-st.gv)*Math.min(1,12*dt);
+  if(g<st.y-.05&&st.sp>6&&st.crash<=0){st.air=true;st.vy=Math.max(st.gv,0);st.tAir=0;st.pv=0}else st.y=g;
+  st.slope=Math.atan2(gh(st.x+fx*.5,st.z+fz*.5)-g,.5)}}
  st.sv+=(-90*st.susp-9*st.sv)*dt+(st.air?0:(Math.random()-.5)*st.sp*.012);st.susp+=st.sv*dt;
  /* traffic */
  for(const c of cars){const u=c.userData;c.position.z+=u.dir*u.v*dt;
@@ -204,6 +213,7 @@ function update(dt){
  for(const c of coins){c.rotation.y+=dt*3;const dx=c.position.x-st.x,dz=c.position.z-st.z;
   if(dx*dx+dz*dz<2.5&&st.y<2.2){st.coins++;respawn(c)}else if(dx*dx+dz*dz>22500)respawn(c)}
  function respawn(c){const d=fz<0?-1:1;c.position.set(rnd(st.z,c.id)*10-5,1.2,st.z+d*(45+Math.random()*100))}
+ for(const r of ramps)if(Math.abs(r.z-st.z)>170){r.z=st.z+(fz<0?-1:1)*(90+Math.random()*110);r.mesh.position.z=r.z}
  /* world recycle */
  const cur=Math.round(st.z/L);for(const o of segs){const d=o.idx-cur;if(d>6)refresh(o,o.idx-N);else if(d<-7)refresh(o,o.idx+N)}
  ground.position.set(st.x,-.1,st.z);
